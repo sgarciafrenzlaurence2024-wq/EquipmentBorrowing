@@ -3,6 +3,7 @@
     <File Path="database-queries.sql" />
     <File Path="seed-lab5.sql" />
   </Folder>
+  <Folder Name="/docs/screenshots/" />
   <Folder Name="/Solution Items/">
     <File Path="README.md" />
   </Folder>
