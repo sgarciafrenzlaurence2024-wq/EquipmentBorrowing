@@ -1,35 +1,32 @@
-﻿using System;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using EquipmentBorrowing.Contracts;
+using EquipmentBorrowing.Desktop.Models;
+using EquipmentBorrowing.Desktop.Services;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
-using Avalonia.Threading;
-using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
-using EquipmentBorrowing.Application.Services;
-using EquipmentBorrowing.Domain;
 
 namespace EquipmentBorrowing.Desktop.ViewModels;
 
-public partial class EquipmentViewModel : ObservableObject
+public partial class EquipmentViewModel : ApiViewModel
 {
-    private readonly EquipmentManagementService _equipmentService;
-    private readonly StudentManagementService _studentService;
-    private readonly BorrowEquipmentService _borrowService;
-    private readonly MultiItemCheckoutService _multiCheckoutService;
+    private readonly ApiClient _api;
 
     [ObservableProperty]
-    private ObservableCollection<Equipment> _equipments = new();
+    private ObservableCollection<EquipmentItem> _equipments = new();
 
     [ObservableProperty]
-    private ObservableCollection<Student> _students = new();
+    private ObservableCollection<StudentItem> _students = new();
 
     [ObservableProperty]
-    private Equipment? _selectedEquipment;
+    private EquipmentItem? _selectedEquipment;
 
     [ObservableProperty]
-    private Student? _selectedStudent;
+    private StudentItem? _selectedStudent;
 
     [ObservableProperty]
     private DateTimeOffset? _expectedReturnDate = DateTimeOffset.Now.AddDays(7);
@@ -37,45 +34,22 @@ public partial class EquipmentViewModel : ObservableObject
     [ObservableProperty]
     private bool _showAvailableOnly;
 
-    [ObservableProperty]
-    private bool _isBusy;
+    // Student management fields (UC-12, UC-13, UC-14)
+    [ObservableProperty] private string _studentNumberInput = string.Empty;
+    [ObservableProperty] private string _studentNameInput = string.Empty;
+    [ObservableProperty] private string _studentContactInput = string.Empty;
 
-    [ObservableProperty]
-    private string _statusMessage = string.Empty;
+    // Equipment management fields (UC-15, UC-16)
+    [ObservableProperty] private string _equipmentCodeInput = string.Empty;
+    [ObservableProperty] private string _equipmentNameInput = string.Empty;
+    [ObservableProperty] private string _equipmentDescriptionInput = string.Empty;
 
-    // Student Management fields (UC-12, UC-13, UC-14)
-    [ObservableProperty]
-    private string _studentNumberInput = string.Empty;
-
-    [ObservableProperty]
-    private string _studentNameInput = string.Empty;
-
-    [ObservableProperty]
-    private string _studentContactInput = string.Empty;
-
-    // Equipment Management fields (UC-15, UC-16)
-    [ObservableProperty]
-    private string _equipmentCodeInput = string.Empty;
-
-    [ObservableProperty]
-    private string _equipmentNameInput = string.Empty;
-
-    [ObservableProperty]
-    private string _equipmentDescriptionInput = string.Empty;
-
-    public EquipmentViewModel(
-        EquipmentManagementService equipmentService,
-        StudentManagementService studentService,
-        BorrowEquipmentService borrowService,
-        MultiItemCheckoutService multiCheckoutService)
+    public EquipmentViewModel(ApiClient api)
     {
-        _equipmentService = equipmentService;
-        _studentService = studentService;
-        _borrowService = borrowService;
-        _multiCheckoutService = multiCheckoutService;
+        _api = api;
     }
 
-    partial void OnSelectedStudentChanged(Student? value)
+    partial void OnSelectedStudentChanged(StudentItem? value)
     {
         if (value is not null)
         {
@@ -85,7 +59,7 @@ public partial class EquipmentViewModel : ObservableObject
         }
     }
 
-    partial void OnSelectedEquipmentChanged(Equipment? value)
+    partial void OnSelectedEquipmentChanged(EquipmentItem? value)
     {
         if (value is not null)
         {
@@ -95,51 +69,17 @@ public partial class EquipmentViewModel : ObservableObject
         }
     }
 
-    public async Task LoadDataAsync()
+    // Always reloads from the API, so availability is never guessed locally.
+    protected override async Task LoadCoreAsync()
     {
-        IsBusy = true;
-        try
-        {
-            var eqResult = ShowAvailableOnly
-                ? await _equipmentService.GetAvailableEquipmentAsync()
-                : await _equipmentService.GetCatalogAsync();
+        var equipment = await _api.GetEquipmentAsync(ShowAvailableOnly ? true : null);
+        var students = await _api.GetStudentsAsync();
 
-            var stResult = await _studentService.GetAllStudentsAsync();
+        Equipments = new ObservableCollection<EquipmentItem>(equipment.Select(EquipmentItem.From));
+        Students = new ObservableCollection<StudentItem>(students.Select(StudentItem.From));
 
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (!eqResult.IsSuccess || eqResult.Data is null)
-                {
-                    Equipments = new ObservableCollection<Equipment>();
-                    StatusMessage = eqResult.Message;
-                }
-                else
-                {
-                    Equipments = new ObservableCollection<Equipment>(eqResult.Data);
-                }
-
-                if (!stResult.IsSuccess || stResult.Data is null)
-                {
-                    Students = new ObservableCollection<Student>();
-                    StatusMessage = stResult.Message;
-                }
-                else
-                {
-                    Students = new ObservableCollection<Student>(stResult.Data);
-                }
-
-                if (eqResult.IsSuccess && stResult.IsSuccess && string.IsNullOrWhiteSpace(StatusMessage))
-                {
-                    StatusMessage = Equipments.Count == 0
-                        ? (ShowAvailableOnly ? "No available equipment found." : "Equipment catalog is empty.")
-                        : string.Empty;
-                }
-            });
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        if (Equipments.Count == 0)
+            StatusMessage = ShowAvailableOnly ? "No available equipment found." : "Equipment catalog is empty.";
     }
 
     [RelayCommand]
@@ -152,208 +92,141 @@ public partial class EquipmentViewModel : ObservableObject
     [RelayCommand]
     private async Task BorrowAsync()
     {
-        if (SelectedEquipment is null || SelectedStudent is null || ExpectedReturnDate is null)
+        var student = SelectedStudent;
+        var item = SelectedEquipment;
+        if (item is null || student is null || ExpectedReturnDate is null)
         {
             StatusMessage = "Please select a student, equipment item, and expected return date.";
             return;
         }
 
-        IsBusy = true;
-        try
+        var due = DateOnly.FromDateTime(ExpectedReturnDate.Value.DateTime);
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            var checkoutDate = DateTime.Now;
-            var returnDate = ExpectedReturnDate.Value.DateTime;
-            var result = await _borrowService.BorrowAsync(
-                SelectedStudent.Id,
-                SelectedEquipment.Id,
-                checkoutDate,
-                returnDate);
-
-            StatusMessage = result.Message;
-            if (result.IsSuccess)
-            {
-                await LoadDataAsync();
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            await _api.CreateBorrowingAsync(new CreateBorrowingRequest(student.Id, item.Id, due));
+            StatusMessage = "Equipment borrowed successfully.";
+            await LoadCoreAsync();
+        });
     }
 
     [RelayCommand]
     private async Task CheckoutMultipleAsync(IList? selectedItems)
     {
-        if (SelectedStudent is null || ExpectedReturnDate is null)
+        var student = SelectedStudent;
+        if (student is null || ExpectedReturnDate is null)
         {
             StatusMessage = "Please select a student and expected return date for multi-item checkout.";
             return;
         }
 
-        var ids = selectedItems?
-            .OfType<Equipment>()
-            .Select(e => e.Id)
-            .ToList() ?? new List<int>();
-
-        IsBusy = true;
-        try
+        var ids = selectedItems?.OfType<EquipmentItem>().Select(e => e.Id).ToList() ?? new List<int>();
+        if (ids.Count == 0)
         {
-            var checkoutDate = DateTime.Now;
-            var returnDate = ExpectedReturnDate.Value.DateTime;
-            var result = await _multiCheckoutService.CheckoutMultipleAsync(
-                SelectedStudent.Id,
-                ids,
-                checkoutDate,
-                returnDate);
+            StatusMessage = "Please select at least one equipment item.";
+            return;
+        }
 
-            StatusMessage = result.Message;
-            if (result.IsSuccess)
-            {
-                await LoadDataAsync();
-            }
-        }
-        finally
+        var due = DateOnly.FromDateTime(ExpectedReturnDate.Value.DateTime);
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            IsBusy = false;
-        }
+            // One item uses the single endpoint. Two or more use the atomic multi-item endpoint.
+            if (ids.Count == 1)
+                await _api.CreateBorrowingAsync(new CreateBorrowingRequest(student.Id, ids[0], due));
+            else
+                await _api.CheckoutAsync(new CheckoutRequest(student.Id, ids, due));
+
+            StatusMessage = $"Checkout completed for {ids.Count} item(s).";
+            await LoadCoreAsync();
+        });
     }
 
     [RelayCommand]
     private async Task RegisterStudentAsync()
     {
-        IsBusy = true;
-        try
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            var result = await _studentService.RegisterStudentAsync(
-                StudentNumberInput,
-                StudentNameInput,
-                StudentContactInput);
-
-            StatusMessage = result.Message;
-            if (result.IsSuccess)
-            {
-                StudentNumberInput = string.Empty;
-                StudentNameInput = string.Empty;
-                StudentContactInput = string.Empty;
-                await LoadDataAsync();
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            await _api.CreateStudentAsync(new StudentWriteRequest(StudentNumberInput, StudentNameInput, StudentContactInput));
+            StatusMessage = "Student registered successfully.";
+            StudentNumberInput = string.Empty;
+            StudentNameInput = string.Empty;
+            StudentContactInput = string.Empty;
+            await LoadCoreAsync();
+        });
     }
 
     [RelayCommand]
     private async Task UpdateStudentAsync()
     {
-        if (SelectedStudent is null)
+        var student = SelectedStudent;
+        if (student is null)
         {
             StatusMessage = "Please select a student to update.";
             return;
         }
 
-        IsBusy = true;
-        try
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            var result = await _studentService.UpdateStudentAsync(
-                SelectedStudent.Id,
-                StudentNumberInput,
-                StudentNameInput,
-                StudentContactInput);
-
-            StatusMessage = result.Message;
-            if (result.IsSuccess)
-            {
-                await LoadDataAsync();
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            await _api.UpdateStudentAsync(student.Id, new StudentWriteRequest(StudentNumberInput, StudentNameInput, StudentContactInput));
+            StatusMessage = "Student updated successfully.";
+            await LoadCoreAsync();
+        });
     }
 
     [RelayCommand]
     private async Task SetEligibilityAsync(string mode)
     {
-        if (SelectedStudent is null)
+        var student = SelectedStudent;
+        if (student is null)
         {
             StatusMessage = "Please select a student first.";
             return;
         }
 
         var allow = string.Equals(mode, "Permit", StringComparison.OrdinalIgnoreCase);
-
-        IsBusy = true;
-        try
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            var result = await _studentService.ChangeEligibilityAsync(SelectedStudent.Id, allow);
-            StatusMessage = result.Message;
-            if (result.IsSuccess)
-            {
-                await LoadDataAsync();
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            await _api.SetEligibilityAsync(student.Id, allow);
+            StatusMessage = allow ? "Student is now permitted to borrow." : "Student is now restricted from borrowing.";
+            await LoadCoreAsync();
+        });
     }
 
     [RelayCommand]
     private async Task RegisterEquipmentAsync()
     {
-        IsBusy = true;
-        try
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            var result = await _equipmentService.RegisterEquipmentAsync(
-                EquipmentCodeInput,
-                EquipmentNameInput,
-                EquipmentDescriptionInput);
-
-            StatusMessage = result.Message;
-            if (result.IsSuccess)
-            {
-                EquipmentCodeInput = string.Empty;
-                EquipmentNameInput = string.Empty;
-                EquipmentDescriptionInput = string.Empty;
-                await LoadDataAsync();
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            await _api.CreateEquipmentAsync(new EquipmentWriteRequest(EquipmentCodeInput, EquipmentNameInput, EquipmentDescriptionInput));
+            StatusMessage = "Equipment registered successfully.";
+            EquipmentCodeInput = string.Empty;
+            EquipmentNameInput = string.Empty;
+            EquipmentDescriptionInput = string.Empty;
+            await LoadCoreAsync();
+        });
     }
 
     [RelayCommand]
     private async Task UpdateEquipmentAsync()
     {
-        if (SelectedEquipment is null)
+        var item = SelectedEquipment;
+        if (item is null)
         {
             StatusMessage = "Please select an equipment item to update.";
             return;
         }
 
-        IsBusy = true;
-        try
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            var result = await _equipmentService.UpdateEquipmentAsync(
-                SelectedEquipment.Id,
-                EquipmentCodeInput,
-                EquipmentNameInput,
-                EquipmentDescriptionInput);
-
-            StatusMessage = result.Message;
-            if (result.IsSuccess)
-            {
-                await LoadDataAsync();
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            await _api.UpdateEquipmentAsync(item.Id, new EquipmentWriteRequest(EquipmentCodeInput, EquipmentNameInput, EquipmentDescriptionInput));
+            StatusMessage = "Equipment updated successfully.";
+            await LoadCoreAsync();
+        });
     }
 }

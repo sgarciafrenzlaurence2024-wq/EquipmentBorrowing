@@ -1,178 +1,80 @@
-﻿using System;
-using System.Collections.ObjectModel;
-using System.Threading.Tasks;
-using Avalonia.Threading;
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using EquipmentBorrowing.Application.Interfaces;
-using EquipmentBorrowing.Application.Services;
-using EquipmentBorrowing.Domain;
+using EquipmentBorrowing.Desktop.Models;
+using EquipmentBorrowing.Desktop.Services;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace EquipmentBorrowing.Desktop.ViewModels;
 
-public partial class BorrowingsViewModel : ObservableObject
+public partial class BorrowingsViewModel : ApiViewModel
 {
-    private readonly BorrowingQueryService _queryService;
-    private readonly ReturnEquipmentService _returnService;
-    private readonly StudentManagementService _studentService;
-    private readonly EquipmentManagementService _equipmentService;
-    private readonly IDatabaseResetService _resetService;
+    private readonly ApiClient _api;
 
-    [ObservableProperty]
-    private ObservableCollection<Borrowing> _borrowings = new();
+    [ObservableProperty] private ObservableCollection<BorrowingItem> _borrowings = new();
+    [ObservableProperty] private BorrowingItem? _selectedBorrowing;
+    [ObservableProperty] private ObservableCollection<StudentItem> _students = new();
+    [ObservableProperty] private StudentItem? _historyStudent;
+    [ObservableProperty] private ObservableCollection<EquipmentItem> _equipments = new();
+    [ObservableProperty] private EquipmentItem? _historyEquipment;
+    [ObservableProperty] private string _searchText = string.Empty;
+    [ObservableProperty] private int _statusFilterIndex;
+    [ObservableProperty] private int _sortFieldIndex;
+    [ObservableProperty] private int _sortDirectionIndex = 1;
 
-    [ObservableProperty]
-    private Borrowing? _selectedBorrowing;
-
-    [ObservableProperty]
-    private ObservableCollection<Student> _students = new();
-
-    [ObservableProperty]
-    private Student? _historyStudent;
-
-    [ObservableProperty]
-    private ObservableCollection<Equipment> _equipments = new();
-
-    [ObservableProperty]
-    private Equipment? _historyEquipment;
-
-    [ObservableProperty]
-    private string _searchText = string.Empty;
-
-    [ObservableProperty]
-    private int _statusFilterIndex;
-
-    [ObservableProperty]
-    private int _sortFieldIndex;
-
-    [ObservableProperty]
-    private int _sortDirectionIndex = 1;
-
-    [ObservableProperty]
-    private bool _isBusy;
-
-    [ObservableProperty]
-    private string _statusMessage = string.Empty;
-
-    public BorrowingsViewModel(
-        BorrowingQueryService queryService,
-        ReturnEquipmentService returnService,
-        StudentManagementService studentService,
-        EquipmentManagementService equipmentService,
-        IDatabaseResetService resetService)
+    public BorrowingsViewModel(ApiClient api)
     {
-        _queryService = queryService;
-        _returnService = returnService;
-        _studentService = studentService;
-        _equipmentService = equipmentService;
-        _resetService = resetService;
+        _api = api;
     }
 
-    public async Task LoadDataAsync()
+    // Reloads students, equipment and the active borrowings from the API.
+    protected override async Task LoadCoreAsync()
     {
-        IsBusy = true;
-        try
-        {
-            var stResult = await _studentService.GetAllStudentsAsync();
-            var eqResult = await _equipmentService.GetCatalogAsync();
-            var brResult = await _queryService.GetActiveBorrowingsAsync();
+        var students = await _api.GetStudentsAsync();
+        var equipment = await _api.GetEquipmentAsync();
+        var borrowings = await _api.GetBorrowingsAsync(status: "Active");
 
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (stResult.IsSuccess && stResult.Data is not null)
-                    Students = new ObservableCollection<Student>(stResult.Data);
+        Students = new ObservableCollection<StudentItem>(students.Select(StudentItem.From));
+        Equipments = new ObservableCollection<EquipmentItem>(equipment.Select(EquipmentItem.From));
+        Borrowings = new ObservableCollection<BorrowingItem>(borrowings.Select(BorrowingItem.From));
 
-                if (eqResult.IsSuccess && eqResult.Data is not null)
-                    Equipments = new ObservableCollection<Equipment>(eqResult.Data);
-
-                if (!brResult.IsSuccess || brResult.Data is null)
-                {
-                    Borrowings = new ObservableCollection<Borrowing>();
-                    StatusMessage = brResult.Message;
-                }
-                else
-                {
-                    Borrowings = new ObservableCollection<Borrowing>(brResult.Data);
-                    StatusMessage = Borrowings.Count == 0 ? "No active borrowings found." : string.Empty;
-                }
-            });
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        if (Borrowings.Count == 0) StatusMessage = "No active borrowings found.";
     }
 
     [RelayCommand]
     private async Task ReturnSelectedAsync()
     {
-        if (SelectedBorrowing is null)
+        var selected = SelectedBorrowing;
+        if (selected is null)
         {
             StatusMessage = "Please select a borrowing record to return.";
             return;
         }
 
-        IsBusy = true;
-        try
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            var result = await _returnService.ReturnAsync(SelectedBorrowing.Id, DateTime.Now);
-            StatusMessage = result.Message;
-            if (result.IsSuccess)
-            {
-                await LoadDataAsync();
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            await _api.ReturnAsync(selected.Id);   // the server sets the return date
+            StatusMessage = "Equipment returned successfully.";
+            await LoadCoreAsync();
+        });
     }
 
     [RelayCommand]
     private async Task SearchBorrowingsAsync()
     {
-        BorrowingStatus? filter = StatusFilterIndex switch
+        var status = StatusFilterIndex switch { 1 => "Active", 2 => "Returned", _ => "All" };
+        var sort = SortFieldIndex == 1 ? "expectedReturnDate" : "borrowedDate";
+        var direction = SortDirectionIndex == 0 ? "asc" : "desc";
+
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            1 => BorrowingStatus.Active,
-            2 => BorrowingStatus.Returned,
-            _ => null
-        };
-
-        var sortField = SortFieldIndex == 1
-            ? BorrowingSortField.ExpectedReturnDate
-            : BorrowingSortField.BorrowedDate;
-
-        var sortDirection = SortDirectionIndex == 0
-            ? SortDirection.Ascending
-            : SortDirection.Descending;
-
-        IsBusy = true;
-        try
-        {
-            var result = await _queryService.SearchBorrowingsAsync(
-                SearchText,
-                filter,
-                sortField,
-                sortDirection);
-
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (!result.IsSuccess || result.Data is null)
-                {
-                    Borrowings = new ObservableCollection<Borrowing>();
-                    StatusMessage = result.Message;
-                }
-                else
-                {
-                    Borrowings = new ObservableCollection<Borrowing>(result.Data);
-                    StatusMessage = Borrowings.Count == 0 ? "No matching borrowing records found." : string.Empty;
-                }
-            });
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            var rows = await _api.GetBorrowingsAsync(SearchText, status, sort, direction);
+            Borrowings = new ObservableCollection<BorrowingItem>(rows.Select(BorrowingItem.From));
+            if (Borrowings.Count == 0) StatusMessage = "No matching borrowing records found.";
+        });
     }
 
     [RelayCommand]
@@ -182,95 +84,58 @@ public partial class BorrowingsViewModel : ObservableObject
         StatusFilterIndex = 0;
         SortFieldIndex = 0;
         SortDirectionIndex = 1;
+        StatusMessage = string.Empty;
         await LoadDataAsync();
     }
 
     [RelayCommand]
     private async Task LoadStudentHistoryAsync()
     {
-        if (HistoryStudent is null)
+        var student = HistoryStudent;
+        if (student is null)
         {
             StatusMessage = "Please select a student to view borrowing history.";
             return;
         }
 
-        IsBusy = true;
-        try
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            var result = await _queryService.GetStudentHistoryAsync(HistoryStudent.Id);
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (!result.IsSuccess || result.Data is null)
-                {
-                    Borrowings = new ObservableCollection<Borrowing>();
-                    StatusMessage = result.Message;
-                }
-                else
-                {
-                    Borrowings = new ObservableCollection<Borrowing>(result.Data);
-                    StatusMessage = Borrowings.Count == 0
-                        ? $"No borrowing history for {HistoryStudent.Name}."
-                        : $"Showing {Borrowings.Count} record(s) for {HistoryStudent.Name}.";
-                }
-            });
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            var rows = await _api.GetStudentBorrowingsAsync(student.Id);
+            Borrowings = new ObservableCollection<BorrowingItem>(rows.Select(BorrowingItem.From));
+            StatusMessage = Borrowings.Count == 0
+                ? $"No borrowing history for {student.Name}."
+                : $"Showing {Borrowings.Count} record(s) for {student.Name}.";
+        });
     }
 
     [RelayCommand]
     private async Task LoadEquipmentHistoryAsync()
     {
-        if (HistoryEquipment is null)
+        var item = HistoryEquipment;
+        if (item is null)
         {
             StatusMessage = "Please select an equipment item to view borrowing history.";
             return;
         }
 
-        IsBusy = true;
-        try
+        StatusMessage = string.Empty;
+        await RunAsync(async () =>
         {
-            var result = await _queryService.GetEquipmentHistoryAsync(HistoryEquipment.Id);
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (!result.IsSuccess || result.Data is null)
-                {
-                    Borrowings = new ObservableCollection<Borrowing>();
-                    StatusMessage = result.Message;
-                }
-                else
-                {
-                    Borrowings = new ObservableCollection<Borrowing>(result.Data);
-                    StatusMessage = Borrowings.Count == 0
-                        ? $"No borrowing history for {HistoryEquipment.Name}."
-                        : $"Showing {Borrowings.Count} record(s) for {HistoryEquipment.Name}.";
-                }
-            });
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+            var rows = await _api.GetEquipmentBorrowingsAsync(item.Id);
+            Borrowings = new ObservableCollection<BorrowingItem>(rows.Select(BorrowingItem.From));
+            StatusMessage = Borrowings.Count == 0
+                ? $"No borrowing history for {item.Name}."
+                : $"Showing {Borrowings.Count} record(s) for {item.Name}.";
+        });
     }
 
+    // Kept so the existing button and binding still work. The desktop has no database access,
+    // so resetting data is done on the API's database with docs/seed-lab5.sql.
     [RelayCommand]
-    private async Task ResetDatabaseAsync()
+    private Task ResetDatabaseAsync()
     {
-        IsBusy = true;
-        try
-        {
-            var result = await _resetService.ResetAndSeedAsync();
-            StatusMessage = result.Message;
-            if (result.IsSuccess)
-            {
-                await LoadDataAsync();
-            }
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        StatusMessage = "Resetting data is no longer done from the desktop. Run docs/seed-lab5.sql on the API's database, then press refresh.";
+        return Task.CompletedTask;
     }
 }

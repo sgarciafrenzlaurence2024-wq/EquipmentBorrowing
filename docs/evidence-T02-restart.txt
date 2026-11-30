@@ -1,0 +1,43 @@
+**********************
+Windows PowerShell transcript start
+Start time: 20261129191952
+Username: ANGKOL-GAR\MACHENIKE
+RunAs User: ANGKOL-GAR\MACHENIKE
+Configuration Name: 
+Machine: ANGKOL-GAR (Microsoft Windows NT 10.0.22621.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+Process ID: 18864
+PSVersion: 5.1.22621.963
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.22621.963
+BuildVersion: 10.0.22621.963
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Transcript started, output file is docs\evidence-T02-restart.txt
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> curl.exe -i http://localhost:5080/api/v1/students/5
+
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Sun, 29 Nov 2026 11:19:58 GMT
+Server: Kestrel
+Transfer-Encoding: chunked
+
+{"id":5,"studentNumber":"ST-500","fullName":"Eli T. Tan","contact":"eli@example.com","isEligible":true}
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> curl.exe -i http://localhost:5080/api/v1/borrowings/5
+
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Sun, 29 Nov 2026 11:20:04 GMT
+Server: Kestrel
+Transfer-Encoding: chunked
+
+{"id":5,"studentId":1,"equipmentId":2,"borrowedDate":"2026-11-10","expectedReturnDate":"2026-11-12","returnedDate":null,
+"status":"Active","studentName":"Ada Cruz","studentNumber":"ST-100","equipmentName":"Laptop","equipmentCode":"EQ-002"}
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> Stop-Transcript
+**********************
+Windows PowerShell transcript end
+End time: 20261129192010
+**********************

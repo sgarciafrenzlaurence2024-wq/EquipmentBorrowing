@@ -1,0 +1,25 @@
+**********************
+Windows PowerShell transcript start
+Start time: 20261129222430
+Username: ANGKOL-GAR\MACHENIKE
+RunAs User: ANGKOL-GAR\MACHENIKE
+Configuration Name: 
+Machine: ANGKOL-GAR (Microsoft Windows NT 10.0.22621.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+Process ID: 18864
+PSVersion: 5.1.22621.963
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.22621.963
+BuildVersion: 10.0.22621.963
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Transcript started, output file is docs\evidence-T06-sortfix.txt
+PASS | sort borrowed desc | code 200 (want 200) | ids [3,4,2,1] (want [3,4,2,1])
+PASS | sort expected desc | code 200 (want 200) | ids [2,3,4,1] (want [2,3,4,1])
+**********************
+Windows PowerShell transcript end
+End time: 20261129222430
+**********************

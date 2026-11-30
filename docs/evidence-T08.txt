@@ -1,0 +1,64 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261129222734
+Username: ANGKOL-GAR\MACHENIKE
+RunAs User: ANGKOL-GAR\MACHENIKE
+Configuration Name: 
+Machine: ANGKOL-GAR (Microsoft Windows NT 10.0.22621.0)
+Host Application: C:\windows\system32\WindowsPowerShell\v1.0\powershell.exe -NoExit -Command & { Import-Module "$env:VSAPPIDDIR\..\Tools\Microsoft.VisualStudio.DevShell.dll"; Enter-VsDevShell -SkipAutomaticLocation -SetDefaultWindowTitle -InstallPath $env:VSAPPIDDIR\..\..\}
+Process ID: 18648
+PSVersion: 5.1.22621.963
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.22621.963
+BuildVersion: 10.0.22621.963
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Transcript started, output file is docs\evidence-T08.txt
+
+curl exit code: 7
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> $env:ConnectionStrings__Default = "Host=localhost;Port=5432;Database=does_not_exist;Username=postgres;Password=wrong"
+dotnet run --project src/EquipmentBorrowing.Api --urls http://localhost:5080
+
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> TerminatingError(): "The pipeline has been stopped."
+>> TerminatingError(): "The pipeline has been stopped."
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> $r = (curl.exe -s -i http://localhost:5080/api/v1/equipment) -join "`n"
+$r
+$leak = $r -match 'wrong|does_not_exist|Npgsql|Exception|   at '
+"status 500: " + ($r -match 'HTTP/1.1 500')
+"leaked secrets or stack trace: $leak"
+
+status 500: False
+leaked secrets or stack trace: False
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> Remove-Item Env:ConnectionStrings__Default
+dotnet run --project src/EquipmentBorrowing.Api --urls http://localhost:5080
+
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> dotnet build
+
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> dotnet list src/EquipmentBorrowing.Desktop reference
+
+
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> Get-ChildItem src\EquipmentBorrowing.Desktop -Recurse -Include *.cs,*.csproj,*.axaml | Where-Object { $_.FullName -notmatch '\\(obj|bin)\\' } | Select-String -Pattern 'DbContext|Npgsql|EntityFramework|Infrastructure|\.Application'
+
+src\EquipmentBorrowing.Desktop\App.axaml.cs:4:using Avalonia.Controls.ApplicationLifetimes;
+src\EquipmentBorrowing.Desktop\App.axaml.cs:13:public partial class App : Avalonia.Application
+
+
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> dotnet run --project src/EquipmentBorrowing.Desktop
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> dotnet list src/EquipmentBorrowing.Desktop reference
+>>
+Project reference(s)
+--------------------
+..\EquipmentBorrowing.Contracts\EquipmentBorrowing.Contracts.csproj
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> Get-ChildItem src\EquipmentBorrowing.Desktop -Recurse -Include *.cs,*.csproj,*.axa
+ml | Where-Object { $_.FullName -notmatch '\\(obj|bin)\\' } | Select-String -Pattern 'DbContext|Npgsql|EntityFramework|Infrastructure|
+\.Application'
+
+src\EquipmentBorrowing.Desktop\App.axaml.cs:4:using Avalonia.Controls.ApplicationLifetimes;
+src\EquipmentBorrowing.Desktop\App.axaml.cs:13:public partial class App : Avalonia.Application
+
+
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing>
+PS C:\Users\MACHENIKE\Documents\EquipmentBorrowing> dotnet run --project src/EquipmentBorrowing.Desktop
